@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+
+  <enum id="org.gnome.shell.extensions.multi-timezone.corner">
+    <value nick="top-left" value="0"/>
+    <value nick="top-right" value="1"/>
+    <value nick="bottom-left" value="2"/>
+    <value nick="bottom-right" value="3"/>
+  </enum>
+
+  <enum id="org.gnome.shell.extensions.multi-timezone.weather-units">
+    <value nick="metric" value="0"/>
+    <value nick="imperial" value="1"/>
+  </enum>
+
+  <schema id="org.gnome.shell.extensions.multi-timezone"
+          path="/org/gnome/shell/extensions/multi-timezone/">
+
+    <key name="zones" type="as">
+      <default>['Asia/Shanghai|北京', 'Europe/London|伦敦', 'America/New_York|纽约']</default>
+      <summary>Timezones to display</summary>
+      <description>
+        List of entries in the form "Area/City" or "Area/City|显示名称".
+        The part after the pipe character is an optional label.
+      </description>
+    </key>
+
+    <key name="on-top" type="b">
+      <default>false</default>
+      <summary>Show above windows</summary>
+      <description>When false the clock is drawn on the desktop, behind all windows.</description>
+    </key>
+
+    <key name="corner" enum="org.gnome.shell.extensions.multi-timezone.corner">
+      <default>'top-right'</default>
+      <summary>Screen corner</summary>
+      <description>Corner of the primary monitor where the clock is anchored.</description>
+    </key>
+
+    <key name="margin-x" type="i">
+      <default>40</default>
+      <range min="0" max="4000"/>
+      <summary>Horizontal margin</summary>
+      <description>Distance in pixels between the clock and the screen edge.</description>
+    </key>
+
+    <key name="margin-y" type="i">
+      <default>56</default>
+      <range min="0" max="4000"/>
+      <summary>Vertical margin</summary>
+      <description>Distance in pixels between the clock and the screen edge.</description>
+    </key>
+
+    <key name="time-font-size" type="i">
+      <default>30</default>
+      <range min="8" max="160"/>
+      <summary>Time font size</summary>
+      <description>Font size of the time labels, in pixels.</description>
+    </key>
+
+    <key name="city-font-size" type="i">
+      <default>13</default>
+      <range min="8" max="60"/>
+      <summary>City font size</summary>
+      <description>Font size of the city labels, in pixels.</description>
+    </key>
+
+    <key name="show-city" type="b">
+      <default>true</default>
+      <summary>Show city names</summary>
+    </key>
+
+    <key name="show-offset" type="b">
+      <default>true</default>
+      <summary>Show UTC offsets</summary>
+    </key>
+
+    <key name="show-date" type="b">
+      <default>true</default>
+      <summary>Show the date</summary>
+    </key>
+
+    <key name="show-seconds" type="b">
+      <default>false</default>
+      <summary>Show seconds</summary>
+    </key>
+
+    <key name="use-24h" type="b">
+      <default>true</default>
+      <summary>Use 24 hour format</summary>
+    </key>
+
+    <key name="show-background" type="b">
+      <default>true</default>
+      <summary>Draw a translucent background</summary>
+    </key>
+
+    <key name="background-opacity" type="d">
+      <default>0.35</default>
+      <range min="0.0" max="1.0"/>
+      <summary>Background opacity</summary>
+    </key>
+
+    <key name="text-color" type="s">
+      <default>'#ffffff'</default>
+      <summary>Time text color</summary>
+    </key>
+
+    <key name="dim-color" type="s">
+      <default>'#c3ccda'</default>
+      <summary>Secondary text color</summary>
+    </key>
+
+    <key name="show-weather" type="b">
+      <default>true</default>
+      <summary>Show weather next to each time</summary>
+      <description>
+        Weather is only fetched when an OpenWeatherMap API key is configured,
+        so an empty key disables the feature even if this switch is on.
+      </description>
+    </key>
+
+    <key name="weather-api-key" type="s">
+      <default>''</default>
+      <summary>OpenWeatherMap API key</summary>
+      <description>
+        Free API key from openweathermap.org. Leave empty to disable weather.
+      </description>
+    </key>
+
+    <key name="weather-interval-minutes" type="i">
+      <default>10</default>
+      <range min="1" max="720"/>
+      <summary>Weather refresh interval</summary>
+      <description>How often, in minutes, weather data is fetched again.</description>
+    </key>
+
+    <key name="weather-units" enum="org.gnome.shell.extensions.multi-timezone.weather-units">
+      <default>'metric'</default>
+      <summary>Temperature units</summary>
+      <description>'metric' shows Celsius, 'imperial' shows Fahrenheit.</description>
+    </key>
+
+  </schema>
+</schemalist>

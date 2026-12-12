@@ -1,0 +1,8 @@
+{
+  "uuid": "multi-timezone@jarrey",
+  "name": "Multi Timezone Clock",
+  "description": "在桌面上显示多个时区的当前时间，可选显示 OpenWeatherMap 天气。\n\nShow the current time of several timezones directly on the desktop, with optional weather from OpenWeatherMap. Times, dates, UTC offsets, fonts, colors and weather are all configurable.",
+  "shell-version": ["45", "46", "47", "48"],
+  "settings-schema": "org.gnome.shell.extensions.multi-timezone",
+  "version": 2
+}
