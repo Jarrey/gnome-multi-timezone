@@ -239,7 +239,7 @@ export default class MultiTimezoneExtension extends Extension {
                     y_align: Clutter.ActorAlign.CENTER,
                     visible: false,
                 });
-                weatherBox.set_style('spacing: 4px;');
+                weatherBox.set_style('spacing: 8px;');
 
                 weatherIcon = new St.Icon({
                     icon_name: 'weather-few-clouds-symbolic',
