@@ -17,7 +17,9 @@
 
 ## 功能
 
-- 任意多个时区，支持自定义显示名称（如 `Asia/Shanghai|北京`）
+- 内置 410 个中英文时区城市（参考 `GlobalTimeZone/timezones.js` 整理），
+  每个城市都对应到 OpenWeatherMap 城市 ID，可搜索选择
+- 支持自定义显示名称（如 `Asia/Shanghai|北京|1816670`）
 - 显示秒、12/24 小时制、日期（星期随时区与系统语言本地化）
 - 显示每个时区的 UTC 偏移（自动处理夏令时）
 - 四个屏幕角定位 + 自定义边距
@@ -54,9 +56,20 @@ gnome-extensions prefs multi-timezone@jarrey
 
 | 页面 | 内容 |
 | --- | --- |
-| 时区 | 添加/删除时区，选择 IANA 时区（可搜索），为每项设置显示名称 |
+| 时区 | 添加/删除城市，从内置城市列表或其余 IANA 时区中选择（可搜索），为每项设置显示名称；所选城市同时决定天气城市 |
 | 天气 | OpenWeatherMap API Key、天气开关、刷新间隔、摄氏/华氏 |
 | 外观 | 屏幕角、边距、置顶模式、字号、颜色、日期/秒/偏移开关、背景不透明度 |
+
+`zones` 中的每一项有可选的第三段，用来保存 OpenWeatherMap 城市 ID：
+
+```text
+Asia/Shanghai|北京|1816670
+Europe/London|伦敦|2643743
+America/New_York|纽约|5128581
+```
+
+只写 `Area/City` 或 `Area/City|显示名称` 的旧配置仍然可用；没有城市 ID 时会
+沿用按城市名查询天气的旧行为，在设置界面重新选择城市即可写入对应 ID。
 
 配置文件由 GSettings 保存，查看当前值：
 
@@ -73,9 +86,13 @@ gsettings --schemadir ~/.local/share/gnome-shell/extensions/multi-timezone@jarre
 2. 打开扩展设置 →「天气」，把 Key 粘贴到「API Key」。
 3. 状态显示「天气已启用」后，每个时区的城市名后面会出现图标和温度。
 
-- 城市名由时区 ID 的最后一段推导，例如 `Asia/Shanghai` → `Shanghai`、
-  `America/New_York` → `New York`。
-- 没有城市名的时区（`UTC`、`Etc/GMT+8` 等）不会查询天气。
+- 每个内置城市都在 `cities.js` 中对应一个 OpenWeatherMap 城市 ID（例如
+  北京 `Asia/Shanghai` → `1816670`，上海 `Asia/Shanghai` → `1796236`），
+  请求时使用 `?id=...`，因此同一时区下的不同城市也能显示各自正确的天气。
+- `Pacific/Midway` 等 OpenWeatherMap 没有城市数据的条目不会查询天气；
+  `六盘水` 在 OpenWeatherMap 中没有对应城市，使用最近可用的威宁（`1816028`）。
+- 没有城市 ID 的旧配置仍按城市名查询；没有城市名的时区（`UTC`、`Etc/GMT+8`
+  等）不会查询天气。
 - API Key 留空时天气完全关闭：不显示图标，也不会发出任何网络请求。
 - 默认每 **10 分钟**刷新一次，可在设置中改为 1–720 分钟。
 - 城市名长短不一时，所有行的天气图标仍会对齐在同一列。
@@ -108,8 +125,9 @@ gsettings --schemadir ~/.local/share/gnome-shell/extensions/multi-timezone@jarre
 - 时间用 `GLib.DateTime.new_now_local().to_timezone(tz)` 计算，
   每次唤醒都重新计算，因此夏令时切换会自动生效。
 - 定时器对齐到秒/分钟的边界，不显示秒时每分钟只唤醒一次。
-- 天气用 libsoup 3 异步请求 OpenWeatherMap，结果只缓存在内存里；
-  只有天气相关配置（Key、单位、时区列表）变化时才取消旧请求并重新获取，
+- 天气用 libsoup 3 异步请求 OpenWeatherMap，优先按 `cities.js` 中的城市 ID
+  查询（`?id=`），结果只缓存在内存里并按天气城市缓存；
+  只有天气相关配置（Key、单位、城市列表）变化时才取消旧请求并重新获取，
   改字号、颜色等其他设置不会重复调用 API。
 
 ## 目录结构
@@ -120,6 +138,7 @@ gnome-multi-timezone/
 ├── extension.js         # 桌面时钟本体
 ├── prefs.js             # 设置入口（ExtensionPreferences）
 ├── prefs-ui.js          # 设置界面（GTK4 / libadwaita）
+├── cities.js            # 可选时区城市列表及 OpenWeatherMap 城市 ID
 ├── schemas/
 │   └── org.gnome.shell.extensions.multi-timezone.gschema.xml
 ├── install.sh

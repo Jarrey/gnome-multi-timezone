@@ -35,7 +35,7 @@ echo "==> 安装到 $EXT_DIR"
 rm -rf "$EXT_DIR"
 mkdir -p "$EXT_DIR/schemas"
 install -m 644 "$SRC_DIR/metadata.json" "$SRC_DIR/extension.js" "$SRC_DIR/prefs.js" \
-    "$SRC_DIR/prefs-ui.js" "$EXT_DIR/"
+    "$SRC_DIR/prefs-ui.js" "$SRC_DIR/cities.js" "$EXT_DIR/"
 install -m 644 "$SRC_DIR/schemas/org.gnome.shell.extensions.multi-timezone.gschema.xml" "$EXT_DIR/schemas/"
 glib-compile-schemas "$EXT_DIR/schemas"
 

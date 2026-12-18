@@ -6,23 +6,38 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 
+import {CITIES, cityDefaultLabel, cityDisplayLabel} from './cities.js';
+
 export const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
 export function cityFromZoneId(zoneId) {
     return zoneId.split('/').pop().replaceAll('_', ' ');
 }
 
+/**
+ * Parses "ZoneId", "ZoneId|Label" or "ZoneId|Label|WeatherCityId".
+ * The third field is an optional OpenWeatherMap city ID.
+ */
 export function parseZoneEntry(entry) {
     const text = entry.trim();
     if (!text)
         return null;
 
-    const separator = text.lastIndexOf('|');
-    let zoneId = text;
+    const parts = text.split('|');
+    const zoneId = parts[0].trim();
     let label = '';
-    if (separator > 0) {
-        zoneId = text.slice(0, separator).trim();
-        label = text.slice(separator + 1).trim();
+    let weatherCityId = null;
+
+    if (parts.length >= 2) {
+        const last = parts[parts.length - 1].trim();
+        if (parts.length >= 3 && /^\d+$/.test(last)) {
+            const id = Number.parseInt(last, 10);
+            if (id > 0)
+                weatherCityId = id;
+            label = parts.slice(1, -1).join('|').trim();
+        } else {
+            label = parts.slice(1).join('|').trim();
+        }
     }
     if (!zoneId)
         return null;
@@ -30,7 +45,71 @@ export function parseZoneEntry(entry) {
     if (!GLib.TimeZone.new_identifier(zoneId))
         return null;
 
-    return {zoneId, label};
+    return {zoneId, label, weatherCityId};
+}
+
+/** Dropdown choices: reference city list first, then remaining IANA zones. */
+export function listCityChoices() {
+    const choices = CITIES.map(city => ({
+        zone: city.zone,
+        en: city.en,
+        zh: city.zh,
+        weatherCityId: city.weatherCityId,
+        defaultLabel: cityDefaultLabel(city),
+        display: `${cityDisplayLabel(city)} — ${city.zone}`,
+    }));
+
+    const catalogZones = new Set(CITIES.map(city => city.zone));
+    const extraZones = listTimezones().filter(zone => !catalogZones.has(zone));
+
+    for (const zone of extraZones) {
+        const label = zone === 'UTC' ? 'UTC' : cityFromZoneId(zone);
+        choices.push({
+            zone,
+            en: label,
+            zh: '',
+            weatherCityId: null,
+            defaultLabel: label,
+            display: zone === 'UTC' ? 'UTC（仅时区）' : `${zone}（仅时区）`,
+        });
+    }
+
+    return choices;
+}
+
+function choiceMatchesLabel(choice, label) {
+    return choice.en === label || choice.zh === label ||
+        choice.defaultLabel === label ||
+        `${choice.en} / ${choice.zh}` === label;
+}
+
+function findChoiceByLabel(choices, zoneId, label) {
+    const wanted = label || cityFromZoneId(zoneId);
+    return choices.find(choice =>
+        choice.zone === zoneId && choiceMatchesLabel(choice, wanted)) ?? null;
+}
+
+function findChoiceIndex(choices, zoneId, label, weatherCityId) {
+    if (weatherCityId) {
+        const byId = choices.findIndex(choice =>
+            choice.zone === zoneId && choice.weatherCityId === weatherCityId);
+        if (byId >= 0)
+            return byId;
+    }
+
+    const inZone = choices
+        .map((choice, index) => ({choice, index}))
+        .filter(({choice}) => choice.zone === zoneId);
+
+    if (inZone.length === 0)
+        return -1;
+
+    const wanted = label || cityFromZoneId(zoneId);
+    const byLabel = inZone.find(({choice}) => choiceMatchesLabel(choice, wanted));
+    if (byLabel)
+        return byLabel.index;
+
+    return inZone[0].index;
 }
 
 /** Every timezone known by the system, taken from the zoneinfo tables. */
@@ -147,13 +226,16 @@ export function createZonesPage(settings) {
 
     const group = new Adw.PreferencesGroup({
         title: '显示的时区',
-        description: '每一行是一个时区，可以给它起一个显示名称。',
+        description: '从城市列表选择时区，可以给它起一个显示名称。' +
+            '所选城市会同时用于获取对应天气。',
     });
     page.add(group);
 
-    const allZones = listTimezones();
+    const choices = listCityChoices();
+    const choiceLabels = choices.map(choice => choice.display);
     const rows = [];
     let saveTimeout = 0;
+    let migrated = false;
 
     const updateDeleteButtons = () => {
         const sensitive = rows.length > 1;
@@ -166,7 +248,14 @@ export function createZonesPage(settings) {
             GLib.source_remove(saveTimeout);
             saveTimeout = 0;
         }
-        const zones = rows.map(({zone, label}) => label ? `${zone}|${label}` : zone);
+        const zones = rows.map(({zone, label, weatherCityId}) => {
+            const parts = [zone];
+            if (label || weatherCityId)
+                parts.push(label);
+            if (weatherCityId)
+                parts.push(String(weatherCityId));
+            return parts.join('|');
+        });
         settings.set_strv('zones', zones);
     };
 
@@ -181,16 +270,26 @@ export function createZonesPage(settings) {
         });
     };
 
-    const addRow = (zoneId, label) => {
+    const addRow = (zoneId, label, weatherCityId = null) => {
+        if (!weatherCityId) {
+            const byLabel = findChoiceByLabel(choices, zoneId, label);
+            if (byLabel?.weatherCityId) {
+                weatherCityId = byLabel.weatherCityId;
+                migrated = true;
+            }
+        }
+
+        const selectedIndex = Math.max(0,
+            findChoiceIndex(choices, zoneId, label, weatherCityId));
         const row = new Adw.ActionRow({activatable: false});
 
         const dropdown = new Gtk.DropDown({
-            model: Gtk.StringList.new(allZones),
-            selected: Math.max(0, allZones.indexOf(zoneId)),
+            model: Gtk.StringList.new(choiceLabels),
+            selected: selectedIndex,
             enable_search: true,
             expression: Gtk.PropertyExpression.new(Gtk.StringObject.$gtype, null, 'string'),
             valign: Gtk.Align.CENTER,
-            width_request: 240,
+            width_request: 320,
         });
 
         const entry = new Gtk.Entry({
@@ -208,20 +307,46 @@ export function createZonesPage(settings) {
         });
         deleteButton.add_css_class('destructive-action');
 
-        const item = {zone: zoneId, label, row, deleteButton};
+        const item = {
+            zone: zoneId,
+            label,
+            weatherCityId,
+            choice: choices[selectedIndex],
+            row,
+            deleteButton,
+        };
         rows.push(item);
 
         const refreshTitle = () => {
-            row.title = item.label || cityFromZoneId(item.zone);
-            row.subtitle = item.zone;
+            row.title = item.label || item.choice?.defaultLabel ||
+                cityFromZoneId(item.zone);
+            row.subtitle = item.weatherCityId
+                ? `${item.zone} · 天气城市 ID ${item.weatherCityId}`
+                : item.zone;
         };
         refreshTitle();
 
         dropdown.connect('notify::selected', () => {
-            const zone = allZones[dropdown.selected];
-            if (!zone || zone === item.zone)
+            const choice = choices[dropdown.selected];
+            if (!choice)
                 return;
-            item.zone = zone;
+            if (choice === item.choice && choice.zone === item.zone &&
+                choice.weatherCityId === item.weatherCityId) {
+                return;
+            }
+
+            const wasAuto = !item.label ||
+                item.label === item.choice?.defaultLabel ||
+                item.label === cityFromZoneId(item.zone);
+
+            item.zone = choice.zone;
+            item.weatherCityId = choice.weatherCityId;
+            item.choice = choice;
+
+            if (wasAuto) {
+                item.label = choice.defaultLabel;
+                entry.text = item.label;
+            }
             refreshTitle();
             saveLater();
         });
@@ -252,11 +377,20 @@ export function createZonesPage(settings) {
     for (const entry of settings.get_strv('zones')) {
         const parsed = parseZoneEntry(entry);
         if (parsed)
-            addRow(parsed.zoneId, parsed.label);
+            addRow(parsed.zoneId, parsed.label, parsed.weatherCityId);
     }
 
+    // Upgrade old "Zone|Label" entries to include the mapped weather city ID.
+    if (migrated)
+        saveNow();
+
+    const defaultChoice = choices.find(choice =>
+        choice.zone === 'Asia/Shanghai' && choice.weatherCityId === 1816670) ??
+        choices[0];
+
     if (rows.length === 0)
-        addRow('UTC', '');
+        addRow(defaultChoice.zone, defaultChoice.defaultLabel,
+            defaultChoice.weatherCityId);
 
     const addButton = new Gtk.Button({
         label: '添加时区',
@@ -265,8 +399,8 @@ export function createZonesPage(settings) {
         margin_bottom: 6,
     });
     addButton.connect('clicked', () => {
-        const zone = allZones.includes('UTC') ? 'UTC' : allZones[0];
-        addRow(zone, '');
+        addRow(defaultChoice.zone, defaultChoice.defaultLabel,
+            defaultChoice.weatherCityId);
         saveNow();
         updateDeleteButtons();
     });
@@ -285,7 +419,8 @@ export function createWeatherPage(settings) {
     const apiGroup = new Adw.PreferencesGroup({
         title: 'OpenWeatherMap',
         description: '在 openweathermap.org 注册并创建免费 API Key。' +
-            '留空则不请求天气，也不会显示天气图标。',
+            '留空则不请求天气，也不会显示天气图标。' +
+            '天气城市由「时区」页所选城市对应的 OpenWeatherMap 城市 ID 决定。',
     });
 
     const keyRow = new Adw.PasswordEntryRow({

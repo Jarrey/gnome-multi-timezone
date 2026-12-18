@@ -23,7 +23,8 @@ function cityFromZoneId(zoneId) {
 }
 
 /**
- * A zones entry looks like "Asia/Shanghai" or "Asia/Shanghai|北京".
+ * A zones entry looks like "Asia/Shanghai", "Asia/Shanghai|北京" or
+ * "Asia/Shanghai|北京|1816670" (the last field is an OpenWeatherMap city ID).
  * Returns null when the entry is empty or not a valid timezone.
  */
 function parseZoneEntry(entry) {
@@ -31,12 +32,21 @@ function parseZoneEntry(entry) {
     if (!text)
         return null;
 
-    const separator = text.lastIndexOf('|');
-    let zoneId = text;
+    const parts = text.split('|');
+    const zoneId = parts[0].trim();
     let label = '';
-    if (separator > 0) {
-        zoneId = text.slice(0, separator).trim();
-        label = text.slice(separator + 1).trim();
+    let weatherCityId = null;
+
+    if (parts.length >= 2) {
+        const last = parts[parts.length - 1].trim();
+        if (parts.length >= 3 && /^\d+$/.test(last)) {
+            const id = Number.parseInt(last, 10);
+            if (id > 0)
+                weatherCityId = id;
+            label = parts.slice(1, -1).join('|').trim();
+        } else {
+            label = parts.slice(1).join('|').trim();
+        }
     }
     if (!zoneId)
         return null;
@@ -48,7 +58,7 @@ function parseZoneEntry(entry) {
     if (!label)
         label = cityFromZoneId(zoneId);
 
-    return {zoneId, label, tz};
+    return {zoneId, label, weatherCityId, tz};
 }
 
 /** g_date_time_get_utc_offset() returns microseconds. */
@@ -95,6 +105,22 @@ function weatherCityFromZoneId(zoneId) {
     if (!zoneId.includes('/') || zoneId.startsWith('Etc/'))
         return null;
     return cityFromZoneId(zoneId) || null;
+}
+
+/** Cache key for an entry's weather data, or null when weather is disabled. */
+function weatherKeyFor(entry) {
+    if (entry.weatherCityId)
+        return `id:${entry.weatherCityId}`;
+    const city = weatherCityFromZoneId(entry.zoneId);
+    return city ? `q:${city.toLowerCase()}` : null;
+}
+
+/** OpenWeatherMap query string for an entry (city ID is preferred). */
+function weatherQueryFor(entry) {
+    if (entry.weatherCityId)
+        return `id=${entry.weatherCityId}`;
+    const city = weatherCityFromZoneId(entry.zoneId);
+    return city ? `q=${encodeURIComponent(city)}` : null;
 }
 
 /** Map an OpenWeatherMap icon code (e.g. "10d") to a symbolic icon. */
@@ -328,8 +354,10 @@ export default class MultiTimezoneExtension extends Extension {
             }
 
             this._box.add_child(zoneBox);
-            this._entries.push({
+            const entry = {
                 zoneId: zone.zoneId,
+                weatherCityId: zone.weatherCityId,
+                weatherKey: weatherKeyFor(zone),
                 tz: zone.tz,
                 cityLabel,
                 timeLabel,
@@ -338,7 +366,8 @@ export default class MultiTimezoneExtension extends Extension {
                 weatherBox,
                 weatherIcon,
                 weatherLabel,
-            });
+            };
+            this._entries.push(entry);
         }
 
         this._container = new St.Widget({
@@ -510,11 +539,11 @@ export default class MultiTimezoneExtension extends Extension {
             return;
         }
 
-        const zoneIds = [...new Set(this._entries
-            .map(entry => entry.zoneId)
-            .filter(zoneId => weatherCityFromZoneId(zoneId)))];
+        const weatherKeys = [...new Set(this._entries
+            .map(entry => entry.weatherKey)
+            .filter(Boolean))];
 
-        const signature = `${key}\n${units}\n${zoneIds.join(',')}`;
+        const signature = `${key}\n${units}\n${weatherKeys.join(',')}`;
         const configChanged = this._weatherSignature !== signature;
         this._weatherSignature = signature;
 
@@ -543,8 +572,8 @@ export default class MultiTimezoneExtension extends Extension {
             // Unrelated settings changes rebuild the widget; only fetch when
             // the cached data is actually older than the refresh interval.
             const maxAgeMs = Math.max(60, minutes * 60) * 1000;
-            const stale = zoneIds.some(zoneId => {
-                const data = this._weatherCache.get(zoneId);
+            const stale = weatherKeys.some(weatherKey => {
+                const data = this._weatherCache.get(weatherKey);
                 return !data || Date.now() - data.fetchedAt >= maxAgeMs;
             });
 
@@ -568,8 +597,13 @@ export default class MultiTimezoneExtension extends Extension {
 
         this._weatherInFlight = true;
         try {
-            const zoneIds = [...new Set(this._entries.map(entry => entry.zoneId))];
-            await Promise.allSettled(zoneIds.map(zoneId => this._fetchWeather(zoneId, gen)));
+            const entriesByKey = new Map();
+            for (const entry of this._entries) {
+                if (entry.weatherKey && !entriesByKey.has(entry.weatherKey))
+                    entriesByKey.set(entry.weatherKey, entry);
+            }
+            await Promise.allSettled([...entriesByKey.values()]
+                .map(entry => this._fetchWeather(entry, gen)));
 
             if (gen === this._weatherGen)
                 this._updateWeatherLabels();
@@ -579,13 +613,14 @@ export default class MultiTimezoneExtension extends Extension {
         }
     }
 
-    async _fetchWeather(zoneId, gen) {
-        const city = weatherCityFromZoneId(zoneId);
-        if (!city || gen !== this._weatherGen)
+    async _fetchWeather(entry, gen) {
+        const weatherKey = entry.weatherKey;
+        const query = weatherQueryFor(entry);
+        if (!weatherKey || !query || gen !== this._weatherGen)
             return;
 
         const url = 'https://api.openweathermap.org/data/2.5/weather' +
-            `?q=${encodeURIComponent(city)}` +
+            `?${query}` +
             `&appid=${encodeURIComponent(this._weatherKey)}` +
             `&units=${encodeURIComponent(this._weatherUnits)}`;
 
@@ -601,7 +636,7 @@ export default class MultiTimezoneExtension extends Extension {
                 return;
 
             if (message.get_status() !== Soup.Status.OK) {
-                this._logWeatherError(zoneId,
+                this._logWeatherError(weatherKey,
                     `${message.get_reason_phrase()} (${message.get_status()})`);
                 return;
             }
@@ -611,7 +646,7 @@ export default class MultiTimezoneExtension extends Extension {
             if (!weather)
                 return;
 
-            this._weatherCache.set(zoneId, {
+            this._weatherCache.set(weatherKey, {
                 iconName: weatherIconName(weather.icon),
                 temp: Math.round(payload.main?.temp),
                 desc: weather.description ?? '',
@@ -619,16 +654,16 @@ export default class MultiTimezoneExtension extends Extension {
             });
         } catch (e) {
             if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                this._logWeatherError(zoneId, e.message);
+                this._logWeatherError(weatherKey, e.message);
         }
     }
 
-    _logWeatherError(zoneId, message) {
+    _logWeatherError(weatherKey, message) {
         // A wrong key would otherwise spam the journal on every refresh.
-        if (this._weatherErrors.has(zoneId))
+        if (this._weatherErrors.has(weatherKey))
             return;
-        this._weatherErrors.add(zoneId);
-        log(`multi-timezone: weather request for ${zoneId} failed: ${message}`);
+        this._weatherErrors.add(weatherKey);
+        log(`multi-timezone: weather request for ${weatherKey} failed: ${message}`);
     }
 
     _updateWeatherLabels() {
@@ -636,7 +671,9 @@ export default class MultiTimezoneExtension extends Extension {
             if (!entry.weatherBox)
                 continue;
 
-            const data = this._weatherCache.get(entry.zoneId);
+            const data = entry.weatherKey
+                ? this._weatherCache.get(entry.weatherKey)
+                : null;
             if (!data) {
                 entry.weatherBox.visible = false;
                 continue;

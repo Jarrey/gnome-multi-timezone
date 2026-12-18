@@ -17,11 +17,13 @@
           path="/org/gnome/shell/extensions/multi-timezone/">
 
     <key name="zones" type="as">
-      <default>['Asia/Shanghai|北京', 'Europe/London|伦敦', 'America/New_York|纽约']</default>
+      <default>['Asia/Shanghai|北京|1816670', 'Europe/London|伦敦|2643743', 'America/New_York|纽约|5128581']</default>
       <summary>Timezones to display</summary>
       <description>
-        List of entries in the form "Area/City" or "Area/City|显示名称".
-        The part after the pipe character is an optional label.
+        List of entries in the form "Area/City", "Area/City|显示名称" or
+        "Area/City|显示名称|OpenWeatherMapCityId". The part after the first
+        pipe character is an optional label and the third field is the
+        optional OpenWeatherMap city ID used for weather queries.
       </description>
     </key>
 
