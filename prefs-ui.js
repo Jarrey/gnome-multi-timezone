@@ -56,7 +56,7 @@ export function listCityChoices() {
         zh: city.zh,
         weatherCityId: city.weatherCityId,
         defaultLabel: cityDefaultLabel(city),
-        display: `${cityDisplayLabel(city)} — ${city.zone}`,
+        display: cityDisplayLabel(city),
     }));
 
     const catalogZones = new Set(CITIES.map(city => city.zone));
@@ -289,13 +289,13 @@ export function createZonesPage(settings) {
             enable_search: true,
             expression: Gtk.PropertyExpression.new(Gtk.StringObject.$gtype, null, 'string'),
             valign: Gtk.Align.CENTER,
-            width_request: 320,
+            width_request: 260,
         });
 
         const entry = new Gtk.Entry({
             text: label,
             placeholder_text: '显示名称',
-            width_chars: 9,
+            width_request: 260,
             valign: Gtk.Align.CENTER,
         });
 
@@ -306,6 +306,23 @@ export function createZonesPage(settings) {
             tooltip_text: '删除这个时区',
         });
         deleteButton.add_css_class('destructive-action');
+
+        // Put the selectors below each other so the row title/subtitle keep
+        // enough horizontal space and don't get squeezed into a narrow column.
+        const selectorRow = new Gtk.Box({
+            orientation: Gtk.Orientation.HORIZONTAL,
+            spacing: 6,
+        });
+        selectorRow.append(dropdown);
+        selectorRow.append(deleteButton);
+
+        const controlsBox = new Gtk.Box({
+            orientation: Gtk.Orientation.VERTICAL,
+            spacing: 6,
+            valign: Gtk.Align.CENTER,
+        });
+        controlsBox.append(selectorRow);
+        controlsBox.append(entry);
 
         const item = {
             zone: zoneId,
@@ -321,7 +338,7 @@ export function createZonesPage(settings) {
             row.title = item.label || item.choice?.defaultLabel ||
                 cityFromZoneId(item.zone);
             row.subtitle = item.weatherCityId
-                ? `${item.zone} · 天气城市 ID ${item.weatherCityId}`
+                ? `${item.zone} · ID ${item.weatherCityId}`
                 : item.zone;
         };
         refreshTitle();
@@ -366,9 +383,7 @@ export function createZonesPage(settings) {
             updateDeleteButtons();
         });
 
-        row.add_suffix(dropdown);
-        row.add_suffix(entry);
-        row.add_suffix(deleteButton);
+        row.add_suffix(controlsBox);
         group.add(row);
 
         return item;
