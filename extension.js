@@ -297,7 +297,9 @@ export default class MultiTimezoneExtension extends Extension {
                     vertical: false,
                     y_align: Clutter.ActorAlign.CENTER,
                 });
-                nameBox.set_style('spacing: 6px;');
+                // Keep a clear gap between the city name and weather so the
+                // weather column stays aligned across all rows.
+                nameBox.set_style('spacing: 16px;');
 
                 if (showCity) {
                     cityLabel = new St.Label({text: zone.label});
