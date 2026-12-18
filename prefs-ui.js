@@ -281,7 +281,26 @@ export function createZonesPage(settings) {
 
         const selectedIndex = Math.max(0,
             findChoiceIndex(choices, zoneId, label, weatherCityId));
-        const row = new Adw.ActionRow({activatable: false});
+
+        // Use a full-width custom row so city names (both the title and the
+        // dropdown entry) stay on a single line instead of being squeezed.
+        const row = new Adw.PreferencesRow({
+            activatable: false,
+            selectable: false,
+        });
+
+        const titleLabel = new Gtk.Label({xalign: 0, hexpand: true});
+        titleLabel.add_css_class('title');
+        const subtitleLabel = new Gtk.Label({xalign: 0, hexpand: true});
+        subtitleLabel.add_css_class('subtitle');
+
+        const titleBox = new Gtk.Box({
+            orientation: Gtk.Orientation.VERTICAL,
+            spacing: 3,
+            hexpand: true,
+        });
+        titleBox.append(titleLabel);
+        titleBox.append(subtitleLabel);
 
         const dropdown = new Gtk.DropDown({
             model: Gtk.StringList.new(choiceLabels),
@@ -289,13 +308,13 @@ export function createZonesPage(settings) {
             enable_search: true,
             expression: Gtk.PropertyExpression.new(Gtk.StringObject.$gtype, null, 'string'),
             valign: Gtk.Align.CENTER,
-            width_request: 260,
+            hexpand: true,
         });
 
         const entry = new Gtk.Entry({
             text: label,
             placeholder_text: '显示名称',
-            width_request: 260,
+            width_request: 130,
             valign: Gtk.Align.CENTER,
         });
 
@@ -307,22 +326,30 @@ export function createZonesPage(settings) {
         });
         deleteButton.add_css_class('destructive-action');
 
-        // Put the selectors below each other so the row title/subtitle keep
-        // enough horizontal space and don't get squeezed into a narrow column.
-        const selectorRow = new Gtk.Box({
+        const titleRow = new Gtk.Box({
             orientation: Gtk.Orientation.HORIZONTAL,
             spacing: 6,
         });
-        selectorRow.append(dropdown);
-        selectorRow.append(deleteButton);
+        titleRow.append(titleBox);
+        titleRow.append(deleteButton);
 
-        const controlsBox = new Gtk.Box({
+        const controlsRow = new Gtk.Box({
+            orientation: Gtk.Orientation.HORIZONTAL,
+            spacing: 6,
+        });
+        controlsRow.append(dropdown);
+        controlsRow.append(entry);
+
+        const headerBox = new Gtk.Box({
             orientation: Gtk.Orientation.VERTICAL,
             spacing: 6,
-            valign: Gtk.Align.CENTER,
+            margin_start: 12,
+            margin_end: 12,
         });
-        controlsBox.append(selectorRow);
-        controlsBox.append(entry);
+        headerBox.add_css_class('header');
+        headerBox.append(titleRow);
+        headerBox.append(controlsRow);
+        row.set_child(headerBox);
 
         const item = {
             zone: zoneId,
@@ -335,11 +362,13 @@ export function createZonesPage(settings) {
         rows.push(item);
 
         const refreshTitle = () => {
-            row.title = item.label || item.choice?.defaultLabel ||
+            const title = item.label || item.choice?.defaultLabel ||
                 cityFromZoneId(item.zone);
-            row.subtitle = item.weatherCityId
+            titleLabel.text = title;
+            subtitleLabel.text = item.weatherCityId
                 ? `${item.zone} · ID ${item.weatherCityId}`
                 : item.zone;
+            row.title = title;
         };
         refreshTitle();
 
@@ -383,7 +412,6 @@ export function createZonesPage(settings) {
             updateDeleteButtons();
         });
 
-        row.add_suffix(controlsBox);
         group.add(row);
 
         return item;
