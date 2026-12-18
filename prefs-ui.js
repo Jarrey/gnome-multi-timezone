@@ -5,6 +5,7 @@ import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
+import Pango from 'gi://Pango';
 
 import {CITIES, cityDefaultLabel, cityDisplayLabel} from './cities.js';
 
@@ -75,6 +76,29 @@ export function listCityChoices() {
     }
 
     return choices;
+}
+
+function applyDropdownButtonLabelLimit(dropdown, maxWidthChars = 22) {
+    const visit = widget => {
+        if (!widget)
+            return;
+        if (widget instanceof Gtk.Label) {
+            widget.set_ellipsize(Pango.EllipsizeMode.END);
+            widget.set_max_width_chars(maxWidthChars);
+        }
+        for (let child = widget.get_first_child(); child;
+            child = child.get_next_sibling()) {
+            visit(child);
+        }
+    };
+    visit(dropdown.get_first_child());
+}
+
+function limitDropdownButtonLabel(dropdown, maxWidthChars = 22) {
+    applyDropdownButtonLabelLimit(dropdown, maxWidthChars);
+    // The selected-item label is only created once the dropdown is mapped.
+    dropdown.connect('map', () =>
+        applyDropdownButtonLabelLimit(dropdown, maxWidthChars));
 }
 
 function choiceMatchesLabel(choice, label) {
@@ -227,7 +251,7 @@ export function createZonesPage(settings) {
     const group = new Adw.PreferencesGroup({
         title: '显示的时区',
         description: '从城市列表选择时区，可以给它起一个显示名称。' +
-            '所选城市会同时用于获取对应天气。',
+            '副标题中的数字是对应的 OpenWeatherMap 天气城市 ID。',
     });
     page.add(group);
 
@@ -281,26 +305,7 @@ export function createZonesPage(settings) {
 
         const selectedIndex = Math.max(0,
             findChoiceIndex(choices, zoneId, label, weatherCityId));
-
-        // Use a full-width custom row so city names (both the title and the
-        // dropdown entry) stay on a single line instead of being squeezed.
-        const row = new Adw.PreferencesRow({
-            activatable: false,
-            selectable: false,
-        });
-
-        const titleLabel = new Gtk.Label({xalign: 0, hexpand: true});
-        titleLabel.add_css_class('title');
-        const subtitleLabel = new Gtk.Label({xalign: 0, hexpand: true});
-        subtitleLabel.add_css_class('subtitle');
-
-        const titleBox = new Gtk.Box({
-            orientation: Gtk.Orientation.VERTICAL,
-            spacing: 3,
-            hexpand: true,
-        });
-        titleBox.append(titleLabel);
-        titleBox.append(subtitleLabel);
+        const row = new Adw.ActionRow({activatable: false});
 
         const dropdown = new Gtk.DropDown({
             model: Gtk.StringList.new(choiceLabels),
@@ -308,13 +313,15 @@ export function createZonesPage(settings) {
             enable_search: true,
             expression: Gtk.PropertyExpression.new(Gtk.StringObject.$gtype, null, 'string'),
             valign: Gtk.Align.CENTER,
-            hexpand: true,
+            width_request: 250,
         });
+        limitDropdownButtonLabel(dropdown);
 
         const entry = new Gtk.Entry({
             text: label,
             placeholder_text: '显示名称',
-            width_request: 130,
+            width_request: 100,
+            max_width_chars: 9,
             valign: Gtk.Align.CENTER,
         });
 
@@ -326,30 +333,14 @@ export function createZonesPage(settings) {
         });
         deleteButton.add_css_class('destructive-action');
 
-        const titleRow = new Gtk.Box({
+        const controlsBox = new Gtk.Box({
             orientation: Gtk.Orientation.HORIZONTAL,
             spacing: 6,
+            valign: Gtk.Align.CENTER,
         });
-        titleRow.append(titleBox);
-        titleRow.append(deleteButton);
-
-        const controlsRow = new Gtk.Box({
-            orientation: Gtk.Orientation.HORIZONTAL,
-            spacing: 6,
-        });
-        controlsRow.append(dropdown);
-        controlsRow.append(entry);
-
-        const headerBox = new Gtk.Box({
-            orientation: Gtk.Orientation.VERTICAL,
-            spacing: 6,
-            margin_start: 12,
-            margin_end: 12,
-        });
-        headerBox.add_css_class('header');
-        headerBox.append(titleRow);
-        headerBox.append(controlsRow);
-        row.set_child(headerBox);
+        controlsBox.append(dropdown);
+        controlsBox.append(entry);
+        controlsBox.append(deleteButton);
 
         const item = {
             zone: zoneId,
@@ -362,15 +353,14 @@ export function createZonesPage(settings) {
         rows.push(item);
 
         const refreshTitle = () => {
-            const title = item.label || item.choice?.defaultLabel ||
+            row.title = item.label || item.choice?.defaultLabel ||
                 cityFromZoneId(item.zone);
-            titleLabel.text = title;
-            subtitleLabel.text = item.weatherCityId
-                ? `${item.zone} · ID ${item.weatherCityId}`
+            row.subtitle = item.weatherCityId
+                ? `${item.zone} · ${item.weatherCityId}`
                 : item.zone;
-            row.title = title;
         };
         refreshTitle();
+        dropdown.tooltip_text = item.choice?.display ?? null;
 
         dropdown.connect('notify::selected', () => {
             const choice = choices[dropdown.selected];
@@ -388,6 +378,8 @@ export function createZonesPage(settings) {
             item.zone = choice.zone;
             item.weatherCityId = choice.weatherCityId;
             item.choice = choice;
+            dropdown.tooltip_text = choice.display;
+            applyDropdownButtonLabelLimit(dropdown);
 
             if (wasAuto) {
                 item.label = choice.defaultLabel;
@@ -412,6 +404,7 @@ export function createZonesPage(settings) {
             updateDeleteButtons();
         });
 
+        row.add_suffix(controlsBox);
         group.add(row);
 
         return item;
