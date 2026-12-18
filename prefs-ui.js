@@ -311,6 +311,7 @@ export function createZonesPage(settings) {
             model: Gtk.StringList.new(choiceLabels),
             selected: selectedIndex,
             enable_search: true,
+            search_match_mode: Gtk.StringFilterMatchMode.SUBSTRING,
             expression: Gtk.PropertyExpression.new(Gtk.StringObject.$gtype, null, 'string'),
             valign: Gtk.Align.CENTER,
             width_request: 250,
